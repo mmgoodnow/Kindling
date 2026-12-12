@@ -418,6 +418,23 @@ final class kindlingTests: XCTestCase {
     XCTAssertEqual(playbackRemainingText(25), "<1 min left")
   }
 
+  func testResumeEstimateUsesTheSpeedOfTheSelectedBook() throws {
+    let defaults = try isolatedDefaults(named: "ResumeRate")
+    defer { defaults.removePersistentDomain(forName: defaultsSuiteName(defaults)) }
+    let container = try playbackTestContainer()
+    let repository = PlaybackRepository(context: container.mainContext, defaults: defaults)
+    let saved = PlaybackIdentity(canonicalID: "saved")
+    repository.setPlaybackRate(1.5, identity: saved)
+    repository.setPlaybackRate(1, identity: PlaybackIdentity(canonicalID: "other"))
+    let player = AudioPlayerController(defaults: defaults, repository: repository)
+
+    XCTAssertEqual(player.playbackRate, 1)
+    XCTAssertEqual(player.resumeRate(for: saved), 1.5)
+    XCTAssertEqual(
+      playbackBookRemainingText(time: 900, duration: 6300, rate: player.resumeRate(for: saved)),
+      "1 hr left in book at 1.5×")
+  }
+
   func testPlaybackRatePersistsAcrossPlayerInstances() throws {
     let suiteName = "KindlingTests.PlaybackRate.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

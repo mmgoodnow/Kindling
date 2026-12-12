@@ -241,9 +241,7 @@ final class AudioPlayerController: ObservableObject {
       artworkLoadTask?.cancel()
     #endif
     currentPlaybackIdentity = identity
-    playbackRate = Self.clampedPlaybackRate(
-      playbackRepository?.playbackRate(for: identity) ?? playbackRate
-    )
+    playbackRate = resumeRate(for: identity)
     activeResumeID = identity.canonicalID
     currentFileURL = url
     self.title = title
@@ -384,6 +382,10 @@ final class AudioPlayerController: ObservableObject {
     #if os(iOS)
       updateNowPlayingInfo()
     #endif
+  }
+
+  func resumeRate(for identity: PlaybackIdentity) -> Double {
+    Self.clampedPlaybackRate(playbackRepository?.playbackRate(for: identity) ?? playbackRate)
   }
 
   private static func clampedPlaybackRate(_ rate: Double) -> Double {

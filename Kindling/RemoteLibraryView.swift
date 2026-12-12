@@ -624,7 +624,7 @@ struct LibraryFeatureContainer: View {
         tile.progress.flatMap { progress in
           playbackBookRemainingText(
             time: Double(duration) * progress,
-            duration: Double(duration), rate: player.playbackRate)
+            duration: Double(duration), rate: player.resumeRate(for: identity))
         }
       }
       ListeningCard(

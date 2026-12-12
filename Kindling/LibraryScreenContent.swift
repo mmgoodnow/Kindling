@@ -69,6 +69,23 @@ struct LibraryHomeScreenContent<Status: View, Card: View>: View {
                 onToggleRead: { onToggleRead(book) },
                 onToggleFavorite: { onToggleFavorite(book) })
             }
+          } else if rails.count == 1 {
+            ShelfHeading(title: rail.collection.title, onSeeAll: { onSeeAll(rail.collection) })
+            LazyVGrid(
+              columns: [
+                GridItem(.adaptive(minimum: 138, maximum: 200), spacing: 16, alignment: .top)
+              ],
+              spacing: 24
+            ) {
+              ForEach(rail.books) { book in
+                BookGridTileView(
+                  book: book, artwork: { artwork(book, $0) },
+                  onSelect: { onSelect(book) },
+                  onToggleRead: { onToggleRead(book) },
+                  onToggleFavorite: { onToggleFavorite(book) })
+              }
+            }
+            .padding(.horizontal, 18)
           } else {
             BookRailView(
               title: rail.collection.title,
