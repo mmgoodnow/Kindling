@@ -73,8 +73,8 @@ enum LibraryCollection: String, CaseIterable, Hashable, Identifiable {
 
   var title: String {
     switch self {
-    case .continueReading: "Continue reading"
-    case .tbr: "TBR"
+    case .continueReading: "Continue Listening"
+    case .tbr: "Want to Read"
     case .newOnPodible: "New on Podible"
     case .recentlyViewed: "Recently Viewed"
     case .read: "Read"
@@ -228,8 +228,8 @@ struct BookDetailView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 20) {
           hero
-          audioEditionSection
           inlineActionGrid
+          audioEditionSection
           bookDescription
 
         }
@@ -261,7 +261,7 @@ struct BookDetailView: View {
       VStack(alignment: .leading, spacing: 24) {
         VStack(alignment: .leading, spacing: 10) {
           Text(detailViewData.title)
-            .font(.largeTitle.bold())
+            .font(.system(.largeTitle, design: .serif, weight: .bold))
             .textSelection(.enabled)
 
           Button(action: { showAuthorAction?() }) {
@@ -326,17 +326,28 @@ struct BookDetailView: View {
     }
   }
 
+  private var coverWidth: CGFloat {
+    #if os(macOS)
+      200
+    #else
+      152
+    #endif
+  }
+
   private var detailArtwork: some View {
-    VStack(spacing: 6) {
-      ArtworkMetadataStripView(
-        text: metricsText,
-        palette: detailPalette,
-        trailingSystemImage: isStreamOnly ? "cloud" : nil,
-        trailingAccessibilityLabel: isStreamOnly ? "Not downloaded" : nil
-      )
+    VStack(spacing: 12) {
       heroCover
+      if let metricsText {
+        HStack(spacing: 5) {
+          if isStreamOnly {
+            Image(systemName: "cloud").accessibilityLabel("Not downloaded")
+          }
+          Text(metricsText)
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.secondary)
+      }
     }
-    .frame(width: 200)
   }
 
   private var showAuthorAction: (() -> Void)? {
@@ -389,63 +400,21 @@ struct BookDetailView: View {
 
   @ViewBuilder
   private func heroCoverArtwork(url: URL?) -> some View {
-    if let url {
-      AuthenticatedRemoteImage(
-        url: url,
-        rpcURLString: userSettings.podibleRPCURL,
-        accessToken: podibleAuth.accessToken,
-        onSuccess: { image in
-          sampleAndCacheDetailPalette(from: image, for: url)
-        }
-      ) {
-        bookCoverPlaceholder(
-          title: item.title,
-          author: item.author,
-          width: 200,
-          height: 290,
-          cornerRadius: 10
-        )
+    let height = coverWidth * 1.5
+    AuthenticatedRemoteImage(
+      url: url,
+      rpcURLString: userSettings.podibleRPCURL,
+      accessToken: podibleAuth.accessToken,
+      onSuccess: { image in
+        if let url { sampleAndCacheDetailPalette(from: image, for: url) }
       }
-      .scaledToFill()
-      .frame(width: 200, height: 290)
-      .overlay(alignment: .bottom) {
-        artworkProgressBar
-          .padding(.horizontal, 8)
-          .padding(.bottom, 8)
-      }
-      .clipShape(RoundedRectangle(cornerRadius: 10))
-      .shadow(radius: 8, y: 4)
-    } else {
-      bookCoverPlaceholder(
-        title: item.title,
-        author: item.author,
-        width: 200,
-        height: 290,
-        cornerRadius: 10
-      )
-      .overlay(alignment: .bottom) {
-        artworkProgressBar
-          .padding(.horizontal, 8)
-          .padding(.bottom, 8)
-      }
-      .shadow(radius: 8, y: 4)
+    ) {
+      BookJacket(title: item.title, author: item.author)
     }
-  }
-
-  @ViewBuilder
-  private var artworkProgressBar: some View {
-    if let progress = detailPlaybackProgress {
-      GeometryReader { proxy in
-        ZStack(alignment: .leading) {
-          Capsule()
-            .fill(.black.opacity(0.18))
-          Capsule()
-            .fill(.white.opacity(0.86))
-            .frame(width: proxy.size.width * progress)
-        }
-      }
-      .frame(height: 3)
-    }
+    .scaledToFill()
+    .frame(width: coverWidth, height: height)
+    .clipShape(RoundedRectangle(cornerRadius: 10))
+    .shadow(color: .black.opacity(0.2), radius: 10, y: 5)
   }
 
   private var metricsText: String? {
@@ -710,7 +679,9 @@ struct BookDetailView: View {
         if let emailToKindle = actions.emailToKindle {
           compactActionButton(title: "Kindle", systemImage: "paperplane", action: emailToKindle)
         }
-        if let toggleFavorite = actions.toggleFavorite {
+        if let toggleFavorite = actions.toggleFavorite, !actions.isRead,
+          (detailPlaybackProgress ?? 0) == 0
+        {
           compactActionButton(
             title: actions.isFavorite ? "Unfavorite" : "Favorite",
             systemImage: actions.isFavorite ? "heart.fill" : "heart",
@@ -740,7 +711,6 @@ struct BookDetailView: View {
       primaryCTAButton(
         title: progressLabel(progress),
         systemImage: "arrow.down.circle",
-        progress: progress,
         isEnabled: false,
         action: {}
       )
@@ -756,7 +726,6 @@ struct BookDetailView: View {
         primaryCTAButton(
           title: playActionTitle,
           systemImage: "play.fill",
-          progress: detailPlaybackProgress,
           action: play
         )
       } else if let downloadAudio = actions.downloadAudio {
@@ -785,13 +754,12 @@ struct BookDetailView: View {
     }
 
     let percentage = Int((min(progress, 1) * 100).rounded())
-    return "Continue • \(percentage)% done"
+    return "Resume · \(percentage)% done"
   }
 
   private func primaryCTAButton(
     title: String,
     systemImage: String,
-    progress: Double? = nil,
     isEnabled: Bool = true,
     action: @escaping () -> Void
   ) -> some View {
@@ -805,45 +773,16 @@ struct BookDetailView: View {
       .tint(detailPalette.foreground)
       .disabled(!isEnabled)
     #else
-      let clampedProgress = min(max(progress ?? 0, 0), 1)
-      let displayedProgress = clampedProgress > 0 ? clampedProgress : 1
-      let button = Button(action: action) {
-        GeometryReader { proxy in
-          ZStack {
-            Capsule()
-              .fill(detailPalette.background)
-
-            Rectangle()
-              .fill(detailPalette.progressFill)
-              .frame(width: proxy.size.width * displayedProgress)
-              .frame(maxWidth: .infinity, alignment: .leading)
-
-            ctaLabel(title: title, systemImage: systemImage)
-              .foregroundStyle(detailPalette.foreground)
-
-          }
-          .clipShape(Capsule())
-        }
-        .frame(height: 38)
-        .contentShape(Capsule())
+      return Button(action: action) {
+        Label(title, systemImage: systemImage)
+          .font(.headline)
+          .multilineTextAlignment(.center)
+          .frame(maxWidth: .infinity, minHeight: 44)
       }
-      .disabled(isEnabled == false)
-      .accessibilityLabel(title)
-
-      return
-        button
-        .buttonStyle(.plain)
-        .glassEffect(.regular, in: Capsule())
-        .opacity(isEnabled ? 1 : 0.55)
+      .buttonStyle(.glassProminent)
+      .tint(detailPalette.foreground)
+      .disabled(!isEnabled)
     #endif
-  }
-
-  private func ctaLabel(title: String, systemImage: String) -> some View {
-    Label(title, systemImage: systemImage)
-      .font(.subheadline.weight(.semibold))
-      .lineLimit(1)
-      .minimumScaleFactor(0.72)
-      .frame(maxWidth: .infinity)
   }
 
   private func compactActionButton(

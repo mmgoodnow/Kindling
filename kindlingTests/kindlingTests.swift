@@ -940,7 +940,7 @@ final class kindlingTests: XCTestCase {
   func testLibraryCollectionsHaveStableTitles() {
     XCTAssertEqual(
       LibraryCollection.allCases.map(\.title),
-      ["Continue reading", "TBR", "New on Podible", "Recently Viewed", "Read"]
+      ["Continue Listening", "Want to Read", "New on Podible", "Recently Viewed", "Read"]
     )
   }
 

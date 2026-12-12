@@ -189,6 +189,10 @@ public struct BookTileViewData: Identifiable, Hashable, Sendable {
     self.description = description
   }
 
+  public var canToggleFavorite: Bool {
+    isInLibrary && !isRead && (progress ?? 0) == 0
+  }
+
   public var secondaryMetadataText: String {
     guard let seriesPosition else { return author }
     return "\(author)  ·  \(KindlingUIFormatters.seriesPositionText(seriesPosition))"
@@ -642,7 +646,17 @@ public struct BookGridTileView: View {
           .onTapGesture(count: 2, perform: performDoubleTapAction)
           .onTapGesture(perform: onSelect)
           .accessibilityAddTraits(.isButton)
-          .accessibilityAction(named: "Open", onSelect)
+          .accessibilityAction(.default, onSelect)
+          .contextMenu {
+            if book.canToggleFavorite {
+              Button(
+                book.isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                systemImage: book.isFavorite ? "heart.slash" : "heart", action: onToggleFavorite)
+            }
+            Button(
+              book.isRead ? "Mark as Unread" : "Mark as Read",
+              systemImage: book.isRead ? "circle" : "checkmark.circle", action: onToggleRead)
+          }
       } else {
         tileContent
       }
@@ -661,59 +675,49 @@ public struct BookGridTileView: View {
   }
 
   private var tileContent: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      statusStrip
-      artworkView
-      metadata
+    VStack(alignment: .leading, spacing: 9) {
+      CoverCropFrame(cornerRadius: 8) {
+        artworkContent(cornerRadius: 8)
+      }
+      .aspectRatio(artworkAspectRatio, contentMode: .fit)
+      .overlay {
+        RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08))
+      }
+      .shadow(color: .black.opacity(0.13), radius: 4, y: 2)
+      .accessibilityHidden(true)
+
+      VStack(alignment: .leading, spacing: 3) {
+        Text(book.title)
+          .font(.subheadline.weight(.semibold))
+          .lineLimit(2)
+        Text(book.secondaryMetadataText)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+        HStack(spacing: 5) {
+          if !book.isInLibrary {
+            Text("Not in Library")
+          } else if book.isRead {
+            Label("Finished", systemImage: "checkmark.circle.fill")
+          } else if let progress = book.progress, progress > 0 {
+            Label("\(Int((progress * 100).rounded()))% done", systemImage: "headphones")
+          } else if let duration = book.durationText {
+            Label(duration, systemImage: "headphones")
+          }
+          if book.isFavorite && book.canToggleFavorite {
+            Image(systemName: "heart.fill").accessibilityLabel("Favorite")
+          }
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(book.palette.foreground)
+        .padding(.top, 1)
+      }
+      .multilineTextAlignment(.leading)
+      .fixedSize(horizontal: false, vertical: true)
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
     .contentShape(Rectangle())
-  }
-
-  private var statusStrip: some View {
-    ArtworkMetadataStripView(
-      text: book.durationText,
-      palette: book.palette,
-      leadingSystemImage: book.isInLibrary ? "music.note" : "books.vertical",
-      trailingText: book.isInLibrary ? nil : "Not in Library",
-      trailingSystemImage: book.isInLibrary
-        ? (book.isRead ? "checkmark.circle.fill" : "circle") : nil,
-      trailingAccessibilityLabel: book.isInLibrary
-        ? (book.isRead ? "Mark as unread" : "Mark as read") : nil,
-      onTrailing: book.isInLibrary ? onToggleRead : nil
-    )
-  }
-
-  private var metadata: some View {
-    VStack(spacing: 2) {
-      Text(book.title)
-        .font(.caption.weight(.bold))
-        .foregroundStyle(.primary)
-        .lineLimit(2)
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-      Text(book.secondaryMetadataText)
-        .font(.caption2)
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-    }
-    .frame(maxWidth: .infinity)
-    .frame(height: 46, alignment: .top)
-  }
-
-  @ViewBuilder
-  private var artworkView: some View {
-    CoverCropFrame(cornerRadius: 4) {
-      artworkContent(cornerRadius: 4)
-    }
-    .overlay(alignment: .bottom) {
-      ArtworkProgressBar(progress: book.progress)
-        .padding(.horizontal, 5)
-        .padding(.bottom, 5)
-    }
-    .aspectRatio(artworkAspectRatio, contentMode: .fit)
-    .frame(maxWidth: .infinity)
+    .accessibilityElement(children: .combine)
   }
 
   private var artworkAspectRatio: CGFloat {
@@ -767,21 +771,7 @@ public struct BookRailView: View {
 
   public var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      HStack(spacing: 2) {
-        Text(title)
-          .font(.title3.weight(.bold))
-        if let onSeeAll {
-          Button(action: onSeeAll) {
-            Image(systemName: "chevron.right")
-              .font(.subheadline.weight(.semibold))
-              .foregroundStyle(.secondary)
-              .frame(width: 32, height: 32)
-          }
-          .buttonStyle(.plain)
-          .accessibilityLabel("See all \(title)")
-        }
-      }
-      .padding(.horizontal, 18)
+      ShelfHeading(title: title, onSeeAll: onSeeAll)
 
       if books.isEmpty {
         Text(emptyMessage ?? "No books.")
@@ -805,6 +795,7 @@ public struct BookRailView: View {
             }
           }
           .padding(.horizontal, 18)
+          .padding(.vertical, 4)
         }
       }
     }
@@ -934,19 +925,25 @@ public struct BookListRowView: View {
           .foregroundStyle(.secondary)
           .lineLimit(1)
         if let durationText = book.durationText {
-          Label(durationText, systemImage: "music.note")
+          Label(durationText, systemImage: "headphones")
             .font(.caption)
             .foregroundStyle(.secondary)
         }
       }
       Spacer(minLength: 0)
       if book.isInLibrary {
-        Button(action: onToggleFavorite) {
-          Image(systemName: book.isFavorite ? "heart.fill" : "heart")
+        if book.canToggleFavorite {
+          Button(action: onToggleFavorite) {
+            Image(systemName: book.isFavorite ? "heart.fill" : "heart")
+              .frame(minWidth: 36, minHeight: 44)
+              .accessibilityLabel(book.isFavorite ? "Remove from Favorites" : "Add to Favorites")
+          }
+          .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
         Button(action: onToggleRead) {
           Image(systemName: book.isRead ? "checkmark.circle.fill" : "circle")
+            .frame(minWidth: 36, minHeight: 44)
+            .accessibilityLabel(book.isRead ? "Mark as unread" : "Mark as read")
         }
         .buttonStyle(.plain)
       } else {
@@ -1001,16 +998,10 @@ public struct BookDetailHeroView<Artwork: View, SeriesBar: View>: View {
         .frame(maxWidth: .infinity, alignment: .center)
 
       VStack(alignment: .center, spacing: 4) {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-          Text(book.title)
-            .font(.headline.weight(.bold))
-            .multilineTextAlignment(.center)
-          if let publishedYear = book.publishedYear {
-            Text(String(publishedYear))
-              .font(.subheadline)
-              .foregroundStyle(.secondary)
-          }
-        }
+        Text(book.title)
+          .font(.system(.title, design: .serif, weight: .bold))
+          .multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
 
         ViewThatFits(in: .horizontal) {
           HStack(spacing: 16) {
@@ -1022,6 +1013,11 @@ public struct BookDetailHeroView<Artwork: View, SeriesBar: View>: View {
           }
         }
 
+        if let publishedYear = book.publishedYear {
+          Text(String(publishedYear))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
         if let narrator = book.narrator {
           Text("Narrated by \(narrator)")
             .font(.caption)
@@ -1855,24 +1851,7 @@ private struct CoverArtworkView: View {
   }
 
   private var placeholder: some View {
-    ZStack {
-      Rectangle()
-        .fill(.quaternary)
-      VStack(spacing: 6) {
-        Text(title.isEmpty ? "Kindling" : title)
-          .font(.caption.weight(.bold))
-          .multilineTextAlignment(.center)
-          .lineLimit(4)
-        if author.isEmpty == false {
-          Text(author)
-            .font(.caption2)
-            .multilineTextAlignment(.center)
-            .lineLimit(2)
-        }
-      }
-      .padding(10)
-      .foregroundStyle(.secondary)
-    }
+    BookJacket(title: title, author: author)
   }
 }
 
@@ -1892,24 +1871,5 @@ private struct CoverCropFrame<Artwork: View>: View {
         .clipped()
     }
     .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-  }
-}
-
-private struct ArtworkProgressBar: View {
-  let progress: Double?
-
-  var body: some View {
-    if let progress, progress > 0, progress < 1 {
-      GeometryReader { proxy in
-        ZStack(alignment: .leading) {
-          Capsule()
-            .fill(.black.opacity(0.18))
-          Capsule()
-            .fill(.white.opacity(0.86))
-            .frame(width: proxy.size.width * progress)
-        }
-      }
-      .frame(height: 3)
-    }
   }
 }

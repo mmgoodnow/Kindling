@@ -35,6 +35,18 @@ final class KindlingUITests: XCTestCase {
     XCTAssertLessThanOrEqual(adjusted.oklch.chroma, source.oklch.chroma + 0.001)
   }
 
+  func testOnlyOfferFavoriteActionWhenLibraryCanChangeIt() {
+    var tile = book(isFavorite: true, isRead: false)
+    XCTAssertTrue(tile.canToggleFavorite)
+    tile.progress = 0.35
+    XCTAssertFalse(tile.canToggleFavorite)
+    tile.progress = 0
+    XCTAssertTrue(tile.canToggleFavorite)
+    tile.isRead = true
+    XCTAssertFalse(tile.canToggleFavorite)
+    XCTAssertFalse(book(isFavorite: false, isRead: false, isInLibrary: false).canToggleFavorite)
+  }
+
   func testDoubleTapAdvancesBookThroughSavedStates() {
     XCTAssertEqual(bookDoubleTapAction(for: book(isFavorite: false, isRead: false)), .favorite)
     XCTAssertEqual(bookDoubleTapAction(for: book(isFavorite: true, isRead: false)), .markRead)

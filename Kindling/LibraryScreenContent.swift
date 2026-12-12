@@ -4,18 +4,18 @@ import SwiftUI
 struct LibraryHomeRailViewData: Identifiable {
   let collection: LibraryCollection
   let books: [BookTileViewData]
-  let emptyMessage: String
 
   var id: LibraryCollection { collection }
 }
 
-struct LibraryHomeScreenContent<Status: View>: View {
+struct LibraryHomeScreenContent<Status: View, Card: View>: View {
   let rails: [LibraryHomeRailViewData]
   let artwork: (BookTileViewData, CGFloat) -> AnyView
   let onSelect: (BookTileViewData) -> Void
   let onToggleRead: (BookTileViewData) -> Void
   let onToggleFavorite: (BookTileViewData) -> Void
   let onSeeAll: (LibraryCollection) -> Void
+  let card: (BookTileViewData) -> Card
   let status: Status
 
   init(
@@ -25,6 +25,7 @@ struct LibraryHomeScreenContent<Status: View>: View {
     onToggleRead: @escaping (BookTileViewData) -> Void,
     onToggleFavorite: @escaping (BookTileViewData) -> Void,
     onSeeAll: @escaping (LibraryCollection) -> Void,
+    @ViewBuilder card: @escaping (BookTileViewData) -> Card,
     @ViewBuilder status: () -> Status
   ) {
     self.rails = rails
@@ -33,24 +34,52 @@ struct LibraryHomeScreenContent<Status: View>: View {
     self.onToggleRead = onToggleRead
     self.onToggleFavorite = onToggleFavorite
     self.onSeeAll = onSeeAll
+    self.card = card
     self.status = status()
   }
 
   var body: some View {
     ScrollView {
-      LazyVStack(alignment: .leading, spacing: 28) {
+      LazyVStack(alignment: .leading, spacing: 20) {
         status
         ForEach(rails) { rail in
-          BookRailView(
-            title: rail.collection.title,
-            books: rail.books,
-            emptyMessage: rail.emptyMessage,
-            artwork: artwork,
-            onSelect: onSelect,
-            onToggleRead: onToggleRead,
-            onToggleFavorite: onToggleFavorite,
-            onSeeAll: { onSeeAll(rail.collection) }
-          )
+          if rail.collection == .continueReading {
+            VStack(alignment: .leading, spacing: 8) {
+              ShelfHeading(title: rail.collection.title, onSeeAll: { onSeeAll(rail.collection) })
+              ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 12) {
+                  ForEach(rail.books) { book in
+                    card(book)
+                      .containerRelativeFrame(.horizontal) { width, _ in
+                        min(500, width - (rail.books.count > 1 ? 24 : 0))
+                      }
+                  }
+                }
+                .scrollTargetLayout()
+              }
+              .contentMargins(.horizontal, 18, for: .scrollContent)
+              .scrollTargetBehavior(.viewAligned)
+            }
+          } else if rail.books.count == 1, let book = rail.books.first {
+            VStack(alignment: .leading, spacing: 0) {
+              ShelfHeading(title: rail.collection.title, onSeeAll: { onSeeAll(rail.collection) })
+              BookListRowView(
+                book: book, artwork: { artwork(book, $0) },
+                onSelect: { onSelect(book) },
+                onToggleRead: { onToggleRead(book) },
+                onToggleFavorite: { onToggleFavorite(book) })
+            }
+          } else {
+            BookRailView(
+              title: rail.collection.title,
+              books: rail.books,
+              artwork: artwork,
+              onSelect: onSelect,
+              onToggleRead: onToggleRead,
+              onToggleFavorite: onToggleFavorite,
+              onSeeAll: { onSeeAll(rail.collection) }
+            )
+          }
         }
       }
       .padding(.top, 12)

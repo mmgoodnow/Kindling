@@ -319,7 +319,15 @@ struct LibraryFeatureContainer: View {
       actions.audioDownload = .inProgress(value)
     }
 
-    if let localBook, let url = localPlaybackURL {
+    if let localBook, player.hasLoadedItem, let activeID = player.activeResumeID,
+      playbackIdentity(for: localBook).matches(activeID)
+    {
+      actions.play = {
+        guard !player.hasFinished else { return }
+        if !player.isPlaying { player.play() }
+        isShowingPlayer = true
+      }
+    } else if let localBook, let url = localPlaybackURL {
       actions.play = { startPlayback(for: localBook, url: url) }
     } else if hasAudioPlayback, let client {
       // No local file yet — stream over HTTP. The detail-view "Play"
@@ -582,12 +590,10 @@ struct LibraryFeatureContainer: View {
     let tilesByID = Dictionary(
       uniqueKeysWithValues: localBooks.map { ($0.podibleId, tileFactory.make(for: $0)) }
     )
-    let rails = LibraryCollection.allCases.map { collection in
-      LibraryHomeRailViewData(
-        collection: collection,
-        books: (collectionBooks[collection] ?? []).compactMap { tilesByID[$0.podibleId] },
-        emptyMessage: homeRailEmptyMessage(title: collection.title)
-      )
+    let rails = LibraryCollection.allCases.compactMap { collection -> LibraryHomeRailViewData? in
+      let books = (collectionBooks[collection] ?? []).compactMap { tilesByID[$0.podibleId] }
+      guard !books.isEmpty else { return nil }
+      return LibraryHomeRailViewData(collection: collection, books: books)
     }
     return LibraryHomeScreenContent(
       rails: rails,
@@ -595,9 +601,39 @@ struct LibraryFeatureContainer: View {
       onSelect: selectCollectionBook(_:),
       onToggleRead: toggleRead(_:),
       onToggleFavorite: toggleFavorite(_:),
-      onSeeAll: { navigationPath.append(LibraryNavigationRoute.homeRail($0)) }
+      onSeeAll: { navigationPath.append(LibraryNavigationRoute.homeRail($0)) },
+      card: { listeningCard(for: $0, client: client) }
     ) {
-      collectionStatusMessages(client: client)
+      if hasCollectionStatusMessages(client: client) {
+        collectionStatusMessages(client: client)
+      }
+      if rails.isEmpty {
+        collectionEmptyState(client: client)
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func listeningCard(for tile: BookTileViewData, client: RemoteLibraryServing?) -> some View
+  {
+    if let book = localBooksById[tile.id] {
+      let actions = detailActions(item: localProxyItem(for: book), client: client)
+      let identity = playbackIdentity(for: book)
+      let active = player.hasLoadedItem && player.activeResumeID.map(identity.matches) == true
+      let remaining = book.runtimeSeconds.flatMap { duration in
+        tile.progress.flatMap { progress in
+          playbackBookRemainingText(
+            time: Double(duration) * progress,
+            duration: Double(duration), rate: player.playbackRate)
+        }
+      }
+      ListeningCard(
+        book: tile, remaining: remaining, isPlaying: active && player.isPlaying,
+        onSelect: { selectCollectionBook(tile) },
+        onResume: actions.isAudioFinished || actions.isRead ? nil : actions.play
+      ) {
+        collectionArtwork(for: tile, cornerRadius: 7)
+      }
     }
   }
 
@@ -623,21 +659,6 @@ struct LibraryFeatureContainer: View {
           homeCollectionOptionsMenu
         }
       #endif
-    }
-  }
-
-  private func homeRailEmptyMessage(title: String) -> String {
-    switch title {
-    case "Continue reading":
-      "No books in progress."
-    case "TBR":
-      "No unread favorites."
-    case "New on Podible":
-      "No new books."
-    case "Recently Viewed":
-      "No recently viewed books."
-    default:
-      "No read books."
     }
   }
 
@@ -1107,24 +1128,7 @@ struct LibraryFeatureContainer: View {
   }
 
   private func collectionArtworkPlaceholder(for book: BookTileViewData) -> some View {
-    ZStack {
-      Rectangle()
-        .fill(coverPlaceholderColor(title: book.title, author: book.author))
-      VStack(spacing: 6) {
-        Text(book.title)
-          .font(.caption.weight(.bold))
-          .multilineTextAlignment(.center)
-          .lineLimit(4)
-        if book.author.isEmpty == false {
-          Text(book.author)
-            .font(.caption2)
-            .multilineTextAlignment(.center)
-            .lineLimit(2)
-        }
-      }
-      .padding(10)
-      .foregroundStyle(.secondary)
-    }
+    BookJacket(title: book.title, author: book.author)
   }
 
   private func artworkPalette(for artworkURL: URL?) -> ArtworkPalette {
@@ -2699,46 +2703,9 @@ func bookCoverPlaceholder(
   height: CGFloat = 128,
   cornerRadius: CGFloat = 6
 ) -> some View {
-  let scale = min(width / 88, height / 128)
-  let titleSize = 12 * scale
-  let authorSize = 10 * scale
-  let textSpacing = 6 * scale
-  let textPadding = 8 * scale
-
-  return RoundedRectangle(cornerRadius: cornerRadius)
-    .fill(coverPlaceholderColor(title: title, author: author))
+  BookJacket(title: title, author: author)
     .frame(width: width, height: height)
-    .overlay(
-      VStack(spacing: textSpacing) {
-        Text(title)
-          .font(.system(size: titleSize, weight: .semibold))
-          .multilineTextAlignment(.center)
-          .lineLimit(3)
-        Text(author)
-          .font(.system(size: authorSize))
-          .multilineTextAlignment(.center)
-          .lineLimit(2)
-      }
-      .padding(textPadding)
-      .foregroundStyle(.white.opacity(0.9))
-    )
-}
-
-func coverPlaceholderColor(title: String, author: String) -> Color {
-  let palette: [Color] = [
-    Color(red: 0.36, green: 0.25, blue: 0.20),
-    Color(red: 0.16, green: 0.33, blue: 0.52),
-    Color(red: 0.46, green: 0.22, blue: 0.28),
-    Color(red: 0.18, green: 0.43, blue: 0.36),
-    Color(red: 0.42, green: 0.36, blue: 0.18),
-    Color(red: 0.28, green: 0.28, blue: 0.48),
-  ]
-  var hash = 5381
-  for scalar in (title + "|" + author).unicodeScalars {
-    hash = ((hash << 5) &+ hash) &+ Int(scalar.value)
-  }
-  let index = abs(hash) % palette.count
-  return palette[index]
+    .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
 }
 
 func remoteLibraryAssetURL(baseURLString: String, path: String?) -> URL? {
