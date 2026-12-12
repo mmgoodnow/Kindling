@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import KindlingUI
 import SwiftData
+import SwiftUI
 import XCTest
 
 @testable import Kindling
@@ -64,6 +65,48 @@ private final class CoverLibraryURLProtocol: URLProtocol, @unchecked Sendable {
 @MainActor
 final class kindlingTests: XCTestCase {
   private let resumePositionKeyPrefix = "audioPlayer.resumePosition."
+
+  #if os(macOS)
+    func testSwipeHistoryRestoresEveryLevelAfterBackAndNativePop() {
+      var history = LibraryNavigationHistory()
+      let shelf = LibraryNavigationRoute.homeRail(.newOnPodible)
+      let book = LibraryNavigationRoute.localBook("42")
+      history.path.append(shelf)
+      history.path.append(book)
+      history.path.append(LibraryNavigationRoute.settings)
+      history.go(.back)
+      XCTAssertEqual(history.path, NavigationPath([shelf, book]))
+      history.path.removeLast(2)
+      history.go(.back)
+      XCTAssertTrue(history.path.isEmpty)
+      history.go(.forward)
+      XCTAssertEqual(history.path, NavigationPath([shelf]))
+      history.go(.forward)
+      history.go(.forward)
+      history.go(.forward)
+      XCTAssertEqual(history.path, NavigationPath([shelf, book, .settings]))
+      XCTAssertFalse(history.canGo(.forward))
+    }
+
+    func testSwipeHistoryReplacesForwardBranchOnNewNavigation() {
+      var history = LibraryNavigationHistory()
+      history.path.append(LibraryNavigationRoute.localBook("old"))
+      history.go(.back)
+      history.path.append(LibraryNavigationRoute.localBook("new"))
+      XCTAssertFalse(history.canGo(.forward))
+      history.go(.back)
+      history.go(.forward)
+      XCTAssertEqual(history.path, NavigationPath([LibraryNavigationRoute.localBook("new")]))
+    }
+
+    func testPageSwipesIgnoreVerticalMotionAndRespectLayoutDirection() {
+      XCTAssertEqual(PageDirection(x: 1, y: 0, rightToLeft: false), .back)
+      XCTAssertEqual(PageDirection(x: -1, y: 0, rightToLeft: false), .forward)
+      XCTAssertEqual(PageDirection(x: 7, y: 1, rightToLeft: true), .forward)
+      XCTAssertNil(PageDirection(x: 0, y: 0, rightToLeft: false))
+      XCTAssertNil(PageDirection(x: 1, y: -3, rightToLeft: false))
+    }
+  #endif
 
   func testLibraryResponsePreservesRelativeCoverQuery() async throws {
     let configuration = URLSessionConfiguration.ephemeral

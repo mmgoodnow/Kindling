@@ -116,7 +116,6 @@ struct LibraryFeatureContainer: View {
   @State private var pendingSearchItemIDs: Set<String> = []
   @State private var searchTask: Task<Void, Never>?
   @State private var isCollectionHeaderCollapsed = false
-  @State private var isShowingSettings = false
   @AppStorage("library.collectionFilter") private var collectionFilterRawValue =
     BookCollectionFilter.all.rawValue
   @AppStorage("library.collectionLayout") private var collectionLayoutRawValue =
@@ -248,10 +247,9 @@ struct LibraryFeatureContainer: View {
           relatedBooksContent(for: groupRoute)
         case .homeRail(let rail):
           homeRailContent(for: rail)
+        case .settings:
+          SettingsView()
         }
-      }
-      .navigationDestination(isPresented: $isShowingSettings) {
-        SettingsView()
       }
       .task(id: clientOverride == nil ? "shared-session" : "client-override") {
         guard let clientOverride else { return }
@@ -818,7 +816,7 @@ struct LibraryFeatureContainer: View {
       Divider()
 
       Button {
-        isShowingSettings = true
+        navigationPath.append(LibraryNavigationRoute.settings)
       } label: {
         Label("Settings", systemImage: "gear")
       }

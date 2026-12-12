@@ -60,6 +60,7 @@ enum LibraryNavigationRoute: Hashable {
   case localBook(String)
   case group(BookGroupRoute)
   case homeRail(LibraryCollection)
+  case settings
 }
 
 enum LibraryCollection: String, CaseIterable, Hashable, Identifiable {

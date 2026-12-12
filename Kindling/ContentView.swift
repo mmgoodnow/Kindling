@@ -28,10 +28,10 @@ struct ContentView: View {
   @StateObject private var playbackIdentityResolver = PlaybackIdentityResolver()
   @State private var selectedTab: AppTab = .home
   @State private var searchQuery = ""
-  @State private var libraryNavigationPath = NavigationPath()
-  @State private var homeNavigationPath = NavigationPath()
-  @State private var favoritesNavigationPath = NavigationPath()
-  @State private var searchNavigationPath = NavigationPath()
+  @State private var libraryNavigation = LibraryNavigationHistory()
+  @State private var homeNavigation = LibraryNavigationHistory()
+  @State private var favoritesNavigation = LibraryNavigationHistory()
+  @State private var searchNavigation = LibraryNavigationHistory()
   @State private var isShowingPlayer = false
 
   private enum AppTab: Hashable {
@@ -62,6 +62,12 @@ struct ContentView: View {
         }
       #else
         appTabs
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .overlay {
+            MacPageNavigation(history: selectedHistory)
+              .id(selectedTab)
+              .allowsHitTesting(false)
+          }
           .safeAreaInset(edge: .bottom, spacing: 0) {
             if player.hasLoadedItem && !player.hasFinished {
               miniPlayer
@@ -144,7 +150,7 @@ struct ContentView: View {
       .onReceive(KindlingRuntime.shared.$requestedBookID.compactMap { $0 }) { bookID in
         isShowingPlayer = false
         selectedTab = .library
-        libraryNavigationPath = NavigationPath([LibraryNavigationRoute.localBook(bookID)])
+        libraryNavigation.path = NavigationPath([LibraryNavigationRoute.localBook(bookID)])
         KindlingRuntime.shared.requestedBookID = nil
       }
     #endif
@@ -230,12 +236,17 @@ struct ContentView: View {
       },
       context: modelContext
     )
-    let path = NavigationPath([LibraryNavigationRoute.localBook(book.podibleId)])
+    selectedHistory.wrappedValue.path = NavigationPath([
+      LibraryNavigationRoute.localBook(book.podibleId)
+    ])
+  }
+
+  private var selectedHistory: Binding<LibraryNavigationHistory> {
     switch selectedTab {
-    case .home: homeNavigationPath = path
-    case .library: libraryNavigationPath = path
-    case .favorites: favoritesNavigationPath = path
-    case .search: searchNavigationPath = path
+    case .home: $homeNavigation
+    case .library: $libraryNavigation
+    case .favorites: $favoritesNavigation
+    case .search: $searchNavigation
     }
   }
 
@@ -244,7 +255,7 @@ struct ContentView: View {
       Tab("Home", systemImage: "house.fill", value: AppTab.home) {
         LibraryTabRoot(
           mode: .home,
-          navigationPath: $homeNavigationPath,
+          navigationPath: $homeNavigation.path,
           isShowingPlayer: playerTabBinding
         )
       }
@@ -252,7 +263,7 @@ struct ContentView: View {
       Tab("Library", systemImage: "books.vertical", value: AppTab.library) {
         LibraryTabRoot(
           mode: .library,
-          navigationPath: $libraryNavigationPath,
+          navigationPath: $libraryNavigation.path,
           isShowingPlayer: playerTabBinding
         )
       }
@@ -260,7 +271,7 @@ struct ContentView: View {
       Tab("Favorites", systemImage: "heart.fill", value: AppTab.favorites) {
         LibraryTabRoot(
           mode: .favorites,
-          navigationPath: $favoritesNavigationPath,
+          navigationPath: $favoritesNavigation.path,
           isShowingPlayer: playerTabBinding
         )
       }
@@ -269,7 +280,7 @@ struct ContentView: View {
         LibraryTabRoot(
           mode: .library,
           searchQuery: $searchQuery,
-          navigationPath: $searchNavigationPath,
+          navigationPath: $searchNavigation.path,
           isShowingPlayer: playerTabBinding
         )
       }
