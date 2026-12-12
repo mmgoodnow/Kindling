@@ -1563,24 +1563,34 @@ public struct PlayerCoverContentView<Artwork: View>: View {
 
       framedArtwork
 
-      if player.bookTitle.isEmpty == false {
-        Text(player.bookTitle)
-          .font(.headline)
-          .multilineTextAlignment(.center)
+      VStack(spacing: 4) {
+        if !player.bookTitle.isEmpty {
+          Text(player.bookTitle)
+            .font(.system(.title2, design: .serif, weight: .bold))
+            .accessibilityAddTraits(.isHeader)
+        }
+        if !player.author.isEmpty {
+          Text(player.author)
+            .font(.subheadline)
+            .foregroundStyle(player.palette.secondaryForeground)
+        }
       }
+      .multilineTextAlignment(.center)
+      .fixedSize(horizontal: false, vertical: true)
 
-      if player.author.isEmpty == false {
-        Text(player.author)
-          .font(.subheadline)
-          .foregroundStyle(player.palette.secondaryForeground)
-          .multilineTextAlignment(.center)
-      }
-
-      if player.bookDescription.isEmpty == false {
-        Text(player.bookDescription)
-          .font(.body)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.top, 8)
+      if !player.bookDescription.isEmpty {
+        DisclosureGroup("About this book") {
+          Text(player.bookDescription)
+            .font(.body)
+            .foregroundStyle(Color.primary)
+            .lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 6)
+        }
+        .font(.subheadline.weight(.medium))
+        .frame(maxWidth: 520)
+        .padding(.horizontal, 8)
       }
 
       if showsChapterProgress {
@@ -1620,32 +1630,33 @@ public struct BookCompletionProgressView: View {
   }
 
   public var body: some View {
-    VStack(spacing: 6) {
-      Text("\(player.bookCompletionPercent)% of book completed")
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(player.palette.foreground)
-        .frame(maxWidth: .infinity, alignment: .center)
+    VStack(spacing: 7) {
+      let percent = Text("\(player.bookCompletionPercent)%").fontWeight(.bold)
       if let remaining = player.bookRemainingText {
-        Text(remaining)
-          .font(.caption)
-          .foregroundStyle(player.palette.secondaryForeground)
-          .multilineTextAlignment(.center)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      GeometryReader { proxy in
-        ZStack(alignment: .leading) {
-          Capsule(style: .continuous)
-            .fill(player.palette.background)
-          Rectangle()
-            .fill(player.palette.foreground)
-            .frame(width: proxy.size.width * player.bookProgress)
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 10) {
+            percent
+            Spacer(minLength: 0)
+            Text(remaining)
+          }
+          VStack(spacing: 3) {
+            percent
+            Text(remaining).multilineTextAlignment(.center)
+          }
         }
-        .clipShape(Capsule(style: .continuous))
+      } else {
+        Text("\(player.bookCompletionPercent)% of book completed")
       }
-      .frame(height: 6)
-      .accessibilityLabel("Book progress")
-      .accessibilityValue("\(player.bookCompletionPercent) percent")
+      ProgressView(value: player.bookProgress)
+        .tint(player.palette.foreground)
+        .accessibilityHidden(true)
     }
+    .font(.caption.monospacedDigit())
+    .foregroundStyle(player.palette.foreground)
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel("Book progress")
+    .accessibilityValue(
+      "\(player.bookCompletionPercent) percent, \(player.bookRemainingText ?? "")")
   }
 }
 
@@ -1760,17 +1771,26 @@ public struct ChapterListView: View {
   }
 
   public var body: some View {
-    ScrollView {
-      LazyVStack(spacing: 7) {
-        ForEach(chapters) { chapter in
-          ChapterRowView(
-            chapter: chapter,
-            palette: palette,
-            onSelect: { onSelectChapter(chapter) }
-          )
+    ScrollViewReader { proxy in
+      ScrollView {
+        LazyVStack(spacing: 7) {
+          ForEach(chapters) { chapter in
+            ChapterRowView(
+              chapter: chapter,
+              palette: palette,
+              onSelect: { onSelectChapter(chapter) }
+            )
+            .id(chapter.id)
+          }
+        }
+        .padding(.vertical, 4)
+      }
+      // Position once when metadata arrives. Let the reader browse while audio advances.
+      .onChange(of: chapters.contains(where: \.isCurrent), initial: true) { _, hasCurrent in
+        if hasCurrent, let current = chapters.first(where: \.isCurrent) {
+          proxy.scrollTo(current.id, anchor: .center)
         }
       }
-      .padding(.vertical, 4)
     }
     .onScrollGeometryChange(
       for: Bool.self,
@@ -1800,30 +1820,56 @@ public struct ChapterRowView: View {
   public var body: some View {
     Button(action: onSelect) {
       HStack(spacing: 10) {
-        Text(chapter.title)
-          .font(.subheadline.weight(chapter.isCurrent ? .semibold : .regular))
-          .lineLimit(1)
-          .frame(maxWidth: .infinity, alignment: .leading)
+        Group {
+          if chapter.isCurrent {
+            Image(systemName: "waveform").fontWeight(.bold)
+          } else if chapter.isCompleted {
+            Image(systemName: "checkmark").foregroundStyle(.secondary)
+          } else {
+            Circle().strokeBorder(.secondary, lineWidth: 1).frame(width: 7, height: 7)
+          }
+        }
+        .frame(width: 18)
+        .accessibilityHidden(true)
+
+        VStack(alignment: .leading, spacing: 7) {
+          Text(chapter.title)
+            .font(.subheadline.weight(chapter.isCurrent ? .semibold : .regular))
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+          if chapter.isCurrent {
+            Capsule()
+              .fill(palette.background)
+              .overlay(alignment: .leading) {
+                GeometryReader { proxy in
+                  Capsule().fill(palette.foreground).frame(
+                    width: proxy.size.width * chapter.progress)
+                }
+              }
+              .frame(height: 3)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         Text(chapter.durationText)
           .font(.caption.monospacedDigit())
-          .foregroundStyle(palette.secondaryForeground)
+          .fixedSize()
       }
       .padding(.horizontal, 12)
-      .padding(.vertical, 8)
-      .background(rowBackground, in: RoundedRectangle(cornerRadius: 8))
-      .foregroundStyle(palette.foreground)
+      .padding(.vertical, 9)
+      .frame(minHeight: 44)
+      .background(
+        chapter.isCurrent ? palette.background : .clear, in: RoundedRectangle(cornerRadius: 12)
+      )
+      .foregroundStyle(chapter.isCurrent ? palette.foreground : Color.primary)
+      .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-  }
-
-  private var rowBackground: Color {
-    if chapter.isCurrent {
-      palette.progressFill
-    } else if chapter.isCompleted {
-      palette.background
-    } else {
-      Color.primary.opacity(0.04)
-    }
+    .accessibilityAddTraits(chapter.isCurrent ? .isSelected : [])
+    .accessibilityValue(
+      chapter.isCurrent
+        ? "\(Int(chapter.progress * 100))% complete" : chapter.isCompleted ? "Completed" : ""
+    )
+    .accessibilityHint("Jump to the start of this chapter")
   }
 }
 

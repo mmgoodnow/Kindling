@@ -273,7 +273,7 @@ private struct ChapterPlaybackProgressSectionView: View {
     let currentChapterRemaining = max(currentChapterDuration - currentChapterElapsed, 0)
     let currentChapterProgress = min(
       max(currentChapterElapsed / max(currentChapterDuration, 1), 0), 1)
-    VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
         GeometryReader { proxy in
           ZStack(alignment: .leading) {
@@ -327,35 +327,55 @@ private struct ChapterPlaybackProgressSectionView: View {
               }
           )
         }
-        .frame(height: 16)
+        .frame(height: 44)
+        .accessibilityElement()
+        .accessibilityLabel("Chapter position")
+        .accessibilityValue(
+          "\(formatPlaybackTime(currentChapterElapsed)) of \(formatPlaybackTime(currentChapterDuration))"
+        )
+        .accessibilityAdjustableAction { direction in
+          switch direction {
+          case .increment: player.skip(by: 15)
+          case .decrement: player.skip(by: -15)
+          @unknown default: break
+          }
+        }
 
         if player.canRestorePreviousSeek {
           Button(action: player.restorePreviousSeek) {
             Image(systemName: "arrow.counterclockwise")
               .font(.subheadline.weight(.semibold))
-              .frame(width: 28, height: 28)
+              .frame(width: 44, height: 44)
           }
+          .accessibilityLabel("Undo seek")
           .buttonStyle(.plain)
           .foregroundStyle(palette.foreground)
         }
       }
 
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Text(formatPlaybackTime(currentChapterElapsed))
-          .fixedSize()
-
-        if let currentChapter {
-          Text(currentChapter.title)
-            .fontWeight(.semibold)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .center)
-        } else {
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Text(formatPlaybackTime(currentChapterElapsed))
           Spacer(minLength: 0)
+          if let currentChapter {
+            Text(currentChapter.title).fontWeight(.semibold)
+            Spacer(minLength: 0)
+          }
+          Text(playbackRemainingText(currentChapterRemaining))
         }
-
-        Text(playbackRemainingText(currentChapterRemaining))
-          .fixedSize()
+        VStack(spacing: 4) {
+          HStack {
+            Text(formatPlaybackTime(currentChapterElapsed))
+            Spacer()
+            Text(playbackRemainingText(currentChapterRemaining))
+          }
+          if let currentChapter {
+            Text(currentChapter.title)
+              .font(.subheadline.weight(.semibold))
+              .multilineTextAlignment(.center)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+        }
       }
       .font(.caption.monospacedDigit())
       .foregroundStyle(palette.secondaryForeground)
@@ -364,8 +384,6 @@ private struct ChapterPlaybackProgressSectionView: View {
 }
 
 struct LocalPlaybackView: View {
-  private static let playbackTabBarHeight: CGFloat = 34
-  private static let playbackTabSectionSpacing: CGFloat = 12
 
   @AppStorage("localPlayback.selectedContentTab") private var selectedContentTabRawValue =
     ContentTab.artwork.rawValue
@@ -532,6 +550,8 @@ struct LocalPlaybackView: View {
         .contentShape(Rectangle())
         .gesture(playerDismissGesture(requiresScrollAtTop: false))
         .accessibilityLabel("Dismiss player")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { completePlayerDismissal() }
         .accessibilityHint("Drag down to close the player")
     }
 
@@ -619,17 +639,13 @@ struct LocalPlaybackView: View {
 
   #if os(iOS)
     private func expandedPlayerView() -> some View {
-      ZStack(alignment: .bottom) {
+      VStack(spacing: 4) {
         playbackContentSection
-          .padding(.horizontal, 16)
-          .padding(.top, 0)
-          .padding(.bottom, floatingControlsReservedHeight)
-
         expandedPlayerControls
-          .padding(.horizontal, 16)
-          .padding(.bottom, 14)
+          .fixedSize(horizontal: false, vertical: true)
+          .padding(.bottom, 8)
       }
-      .background(expandedPlayerBackground)
+      .padding(.horizontal, 16)
     }
   #endif
 
@@ -637,7 +653,7 @@ struct LocalPlaybackView: View {
     #if os(macOS)
       48
     #else
-      68
+      60
     #endif
   }
 
@@ -649,15 +665,20 @@ struct LocalPlaybackView: View {
         progress: player.progress
       )
 
-      HStack(spacing: 12) {
+      HStack(spacing: 0) {
         #if os(iOS)
           AirPlayRouteButton(tintColor: UIColor(artworkPalette.foreground))
-            .frame(width: 52, height: 52)
+            .frame(width: 52, height: 44)
+        #else
+          Color.clear.frame(width: 52, height: 1).accessibilityHidden(true)
         #endif
+        Spacer(minLength: 0)
 
-        transportButton(systemName: "gobackward.15", size: playerControlSize, iconFont: .title) {
+        transportButton(systemName: "gobackward.15", size: 48, iconFont: .title) {
           player.skip(by: -15)
         }
+        .accessibilityLabel("Back 15 seconds")
+        Spacer(minLength: 0)
 
         Button(action: player.togglePlayback) {
           Group {
@@ -674,22 +695,22 @@ struct LocalPlaybackView: View {
         }
         .buttonStyle(.plain)
         .disabled(player.isStalled || player.hasFinished)
+        .accessibilityLabel(player.isStalled ? "Buffering" : player.isPlaying ? "Pause" : "Play")
+        Spacer(minLength: 0)
 
-        transportButton(systemName: "goforward.30", size: playerControlSize, iconFont: .title) {
+        transportButton(systemName: "goforward.30", size: 48, iconFont: .title) {
           player.skip(by: 30)
         }
+        .accessibilityLabel("Forward 30 seconds")
+        Spacer(minLength: 0)
 
         playbackSpeedButton
+          .accessibilityLabel("Playback speed")
+          .accessibilityValue(formatPlaybackRate(player.playbackRate))
       }
       .foregroundStyle(artworkPalette.foreground)
     }
-    .padding(.horizontal, 14)
-    .padding(.top, 4)
-    .padding(.bottom, 4)
-  }
-
-  private var floatingControlsReservedHeight: CGFloat {
-    188
+    .frame(maxWidth: 480)
   }
 
   @ViewBuilder
@@ -706,22 +727,6 @@ struct LocalPlaybackView: View {
       .shadow(color: .black.opacity(0.16), radius: 24, y: 10)
 
     }
-  }
-
-  private var playerArtworkSize: CGFloat {
-    #if os(iOS)
-      min(activeScreenSize().width - 56, 368)
-    #else
-      296
-    #endif
-  }
-
-  private var expandedPlayerBackground: some View {
-    #if os(iOS)
-      Color.clear
-    #else
-      Color.clear
-    #endif
   }
 
   private func transportButton(
@@ -832,6 +837,8 @@ struct LocalPlaybackView: View {
       },
       onIsAtTopChange: { isChaptersScrollAtTop = $0 }
     )
+    .id(player.activeResumeID)
+    .id(selectedContentTab == .chapters)
   }
 
   @MainActor
@@ -872,13 +879,10 @@ struct LocalPlaybackView: View {
   }
 
   private var artworkSection: some View {
-    #if os(macOS)
-      GeometryReader { geometry in
-        artworkContent(size: min(296, max(120, geometry.size.height - 88)))
-      }
-    #else
-      artworkContent(size: playerArtworkSize)
-    #endif
+    GeometryReader { geometry in
+      let size = min(geometry.size.width - 12, 346, max(112, geometry.size.height - 124))
+      artworkContent(size: max(1, size))
+    }
   }
 
   private func artworkContent(size: CGFloat) -> some View {
@@ -905,43 +909,18 @@ struct LocalPlaybackView: View {
 
   @ViewBuilder
   private var playbackContentSection: some View {
-    VStack(spacing: 12) {
-      HStack(spacing: 18) {
-        ForEach([ContentTab.artwork, .chapters, .transcript]) { tab in
-          let isSelected = selectedContentTab == tab
-          Button {
-            selectedContentTab = tab
-          } label: {
-            VStack(spacing: 6) {
-              HStack(spacing: 4) {
-                Text(tab.rawValue)
-                  .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                  .foregroundStyle(
-                    isSelected
-                      ? artworkPalette.foreground : artworkPalette.foreground.opacity(0.65)
-                  )
-
-                if tab == .transcript {
-                  transcriptTabStatusBadge
-                }
-              }
-              .frame(height: 18)
-
-              Rectangle()
-                .fill(isSelected ? artworkPalette.foreground : .clear)
-                .frame(height: 2)
-            }
-            .frame(width: 84, alignment: .center)
-          }
-          .buttonStyle(.plain)
+    VStack(spacing: 14) {
+      Picker("Player content", selection: selectedContentTabBinding) {
+        ForEach(ContentTab.allCases) { tab in
+          Text(tab.rawValue).tag(tab)
         }
       }
-      .frame(maxWidth: .infinity, alignment: .center)
-      .padding(.top, 24)
+      .pickerStyle(.segmented)
+      .labelsHidden()
+      .frame(maxWidth: 420)
 
       BookCompletionProgressView(player: playerCoverViewData)
-        .frame(maxWidth: playerArtworkSize)
-        .frame(maxWidth: .infinity, alignment: .center)
+        .frame(maxWidth: 460)
 
       TabView(selection: selectedContentTabBinding) {
         artworkSection
@@ -953,24 +932,12 @@ struct LocalPlaybackView: View {
         transcriptSection
           .tag(ContentTab.transcript)
       }
-      .frame(maxWidth: .infinity)
-      .frame(height: playbackPageBodyHeight, alignment: .top)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
       #if os(iOS)
         .tabViewStyle(.page(indexDisplayMode: .never))
       #endif
-      .mask {
-        LinearGradient(
-          stops: [
-            .init(color: .black, location: 0),
-            .init(color: .black, location: 0.92),
-            .init(color: .clear, location: 1),
-          ],
-          startPoint: .top,
-          endPoint: .bottom
-        )
-      }
     }
-    .frame(height: playbackContentHeight, alignment: .top)
+    .padding(.top, 6)
   }
 
   private var transcriptSection: some View {
@@ -1030,45 +997,6 @@ struct LocalPlaybackView: View {
         )
       }
     }
-  }
-
-  @ViewBuilder
-  private var transcriptTabStatusBadge: some View {
-    switch player.transcriptLoadState {
-    case .idle:
-      EmptyView()
-    case .loading, .generating:
-      ProgressView()
-        .controlSize(.mini)
-        .frame(width: 10, height: 10)
-    case .loaded:
-      EmptyView()
-    case .unavailable:
-      Image(systemName: "minus.circle.fill")
-        .font(.system(size: 9, weight: .semibold))
-        .foregroundStyle(artworkPalette.foreground.opacity(0.65))
-    case .failed:
-      Image(systemName: "exclamationmark.circle.fill")
-        .font(.system(size: 9, weight: .semibold))
-        .foregroundStyle(.orange)
-    }
-  }
-
-  private var playbackContentHeight: CGFloat {
-    #if os(iOS)
-      min(activeScreenSize().height * 0.7, 620)
-    #else
-      520
-    #endif
-  }
-
-  private var playbackPageBodyHeight: CGFloat {
-    max(
-      playbackContentHeight
-        - Self.playbackTabBarHeight
-        - Self.playbackTabSectionSpacing,
-      120
-    )
   }
 
 }
