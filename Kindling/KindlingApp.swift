@@ -65,6 +65,9 @@ struct KindlingApp: App {
     }
     .modelContainer(sharedModelContainer)
     #if os(macOS)
+      .commands { LibraryNavigationCommands() }
+    #endif
+    #if os(macOS)
       Window("Now Playing", id: "now-playing") {
         LocalPlaybackView(player: audioPlayer)
           .environmentObject(userSettings)

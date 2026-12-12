@@ -2,6 +2,30 @@
   import AppKit
   import SwiftUI
 
+  extension FocusedValues {
+    @Entry var libraryNavigation: Binding<LibraryNavigationHistory>?
+  }
+
+  struct LibraryNavigationCommands: Commands {
+    @FocusedBinding(\.libraryNavigation) private var history
+
+    var body: some Commands {
+      CommandMenu("Go") {
+        Button("Back", systemImage: "chevron.backward") {
+          history?.go(.back)
+        }
+        .keyboardShortcut("[", modifiers: .command)
+        .disabled(history?.canGo(.back) != true)
+
+        Button("Forward", systemImage: "chevron.forward") {
+          history?.go(.forward)
+        }
+        .keyboardShortcut("]", modifiers: .command)
+        .disabled(history?.canGo(.forward) != true)
+      }
+    }
+  }
+
   struct MacPageNavigation: View {
     @Binding var history: LibraryNavigationHistory
     @Environment(\.layoutDirection) private var layoutDirection
@@ -84,7 +108,7 @@
               x: event.deltaX, y: event.deltaY, rightToLeft: reader.rightToLeft),
             reader.history.canGo(direction)
           else { return false }
-          withAnimation { reader.history.go(direction) }
+          reader.history.go(direction)
           return true
         }
 
@@ -121,7 +145,7 @@
           } else if complete {
             reader.progress = 0
             if abs(amount) >= 1 {
-              withAnimation { reader.history.go(direction) }
+              reader.history.go(direction)
             }
           } else {
             reader.progress = direction == .back ? abs(amount) : -abs(amount)

@@ -63,6 +63,7 @@ struct ContentView: View {
       #else
         appTabs
           .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .focusedSceneValue(\.libraryNavigation, selectedHistory)
           .overlay {
             MacPageNavigation(history: selectedHistory)
               .id(selectedTab)
