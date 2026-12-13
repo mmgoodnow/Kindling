@@ -280,12 +280,9 @@ struct LibraryFeatureContainer: View {
     client: RemoteLibraryServing?
   ) -> BookDetailActions {
     let localBook = localBooksById[item.id]
-    let ebookStatus = item.ebookStatus ?? item.status
-    let localEbookStatus = localEbookStatus(for: localBook, fallback: nil)
-    let playback = item.playback ?? localBook.flatMap { self.playback(from: $0.playbackJSON) }
-    let hasEbookAvailable =
-      playback?.ebook != nil || isImportedMediaStatus(ebookStatus)
-      || isImportedMediaStatus(localEbookStatus)
+    let localPlayback = localBook.flatMap { self.playback(from: $0.playbackJSON) }
+    let playback = item.playback ?? localPlayback
+    let ebook = playback?.ebook ?? localPlayback?.ebook
     let hasAudioPlayback = playback?.audio != nil
     let localPlaybackURL = localBook.flatMap { playbackURL(for: $0) }
     let defaultManifestationID = playback?.audio?.manifestationId
@@ -299,7 +296,17 @@ struct LibraryFeatureContainer: View {
       && client != nil
       && isLocalDownloading == false
 
-    var actions = BookDetailActions()
+    let kindle = KindleAction(
+      ebook: ebook, emailAddress: userSettings.kindleEmailAddress,
+      export: client.map { client in
+        { ebook in
+          Task {
+            await startKindleExport(
+              playback: ebook, bookID: item.id, title: item.title, client: client)
+          }
+        }
+      })
+    var actions = BookDetailActions(kindle: kindle)
     actions.isFavorite = localBook.map(isSavedBook(_:)) ?? false
     actions.isRead = localBook?.localState?.isRead == true
     actions.isAudioFinished =
@@ -379,19 +386,11 @@ struct LibraryFeatureContainer: View {
       }
     }
 
-    if hasEbookAvailable, let ebookPlayback = playback?.ebook, let client {
+    if let ebook, let client {
       actions.shareEbook = {
         Task {
           await startEbookDownload(
-            playback: ebookPlayback, bookID: item.id, title: item.title, client: client)
-        }
-      }
-      if userSettings.kindleEmailAddress.isEmpty == false {
-        actions.emailToKindle = {
-          Task {
-            await startKindleExport(
-              playback: ebookPlayback, bookID: item.id, title: item.title, client: client)
-          }
+            playback: ebook, bookID: item.id, title: item.title, client: client)
         }
       }
     }
@@ -1928,11 +1927,7 @@ struct LibraryFeatureContainer: View {
         Label("Share eBook", systemImage: "square.and.arrow.up")
       }
     }
-    if let emailToKindle = menuActions.emailToKindle {
-      Button(action: emailToKindle) {
-        Label("Send to Kindle", systemImage: "paperplane")
-      }
-    }
+    menuActions.kindle.menuButton
     if let reportAudioIssue = menuActions.reportAudioIssue {
       Button(action: reportAudioIssue) {
         Label("Report Audio Issue", systemImage: "exclamationmark.triangle")

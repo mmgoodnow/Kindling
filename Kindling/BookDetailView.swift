@@ -84,6 +84,40 @@ enum LibraryCollection: String, CaseIterable, Hashable, Identifiable {
 
 }
 
+struct KindleAction {
+  let send: (() -> Void)?
+  let disabledReason: String?
+
+  init(
+    ebook: PodiblePlaybackEbook?, emailAddress: String,
+    export: ((PodiblePlaybackEbook) -> Void)?
+  ) {
+    if let ebook, let export, !emailAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    {
+      send = { export(ebook) }
+      disabledReason = nil
+    } else {
+      send = nil
+      if ebook == nil {
+        disabledReason = "Ebook unavailable"
+      } else if export == nil {
+        disabledReason = "Connect to Podible to use Kindle"
+      } else {
+        disabledReason = "Add your Kindle email address in Settings"
+      }
+    }
+  }
+
+  var menuButton: some View {
+    Button(action: { send?() }) {
+      Label(
+        disabledReason.map { "Send to Kindle (\($0))" } ?? "Send to Kindle",
+        systemImage: "paperplane")
+    }
+    .disabled(send == nil)
+  }
+}
+
 struct BookDetailActions {
   var isFavorite: Bool = false
   var isRead: Bool = false
@@ -101,7 +135,7 @@ struct BookDetailActions {
   var createManifestationFromSearch:
     ((PodibleManifestationSearchSelection) async throws -> PodibleCreateManifestationResult)?
   var shareEbook: (() -> Void)?
-  var emailToKindle: (() -> Void)?
+  let kindle: KindleAction
   var reportAudioIssue: (() -> Void)?
   var reportEbookIssue: (() -> Void)?
   var deleteRemote: (() -> Void)?
@@ -677,9 +711,12 @@ struct BookDetailView: View {
       primaryActionButton
 
       HStack(spacing: 10) {
-        if let emailToKindle = actions.emailToKindle {
-          compactActionButton(title: "Kindle", systemImage: "paperplane", action: emailToKindle)
+        compactActionButton(title: "Kindle", systemImage: "paperplane") {
+          actions.kindle.send?()
         }
+        .disabled(actions.kindle.send == nil)
+        .accessibilityLabel("Send to Kindle")
+        .accessibilityValue(actions.kindle.disabledReason ?? "")
         if let toggleFavorite = actions.toggleFavorite, !actions.isRead,
           (detailPlaybackProgress ?? 0) == 0
         {
@@ -700,6 +737,13 @@ struct BookDetailView: View {
             systemImage: "square.and.arrow.up",
             action: shareEbook)
         }
+      }
+      if let reason = actions.kindle.disabledReason {
+        Text(reason)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityHidden(true)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -829,7 +873,7 @@ struct BookDetailView: View {
       || actions.setAlternateCover != nil
       || actions.downloadAudio != nil
       || actions.shareEbook != nil
-      || actions.emailToKindle != nil
+      || actions.kindle.send != nil
       || actions.reportAudioIssue != nil
       || actions.reportEbookIssue != nil
       || actions.deleteRemote != nil
@@ -874,11 +918,7 @@ struct BookDetailView: View {
           Label("Share eBook", systemImage: "square.and.arrow.up")
         }
       }
-      if let emailToKindle = actions.emailToKindle {
-        Button(action: emailToKindle) {
-          Label("Send to Kindle", systemImage: "paperplane")
-        }
-      }
+      actions.kindle.menuButton
       if let reportAudioIssue = actions.reportAudioIssue {
         Button(action: reportAudioIssue) {
           Label("Report Audio Issue", systemImage: "exclamationmark.triangle")

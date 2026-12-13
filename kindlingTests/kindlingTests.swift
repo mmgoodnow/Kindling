@@ -66,6 +66,30 @@ private final class CoverLibraryURLProtocol: URLProtocol, @unchecked Sendable {
 final class kindlingTests: XCTestCase {
   private let resumePositionKeyPrefix = "audioPlayer.resumePosition."
 
+  func testKindleActionExplainsMissingEbookAndOnlyExportsAnAvailableFile() {
+    var exported: [Int] = []
+    let export: (PodiblePlaybackEbook) -> Void = { exported.append($0.assetId) }
+    let address = "reader@kindle.com"
+    let missing = KindleAction(ebook: nil, emailAddress: address, export: export)
+    XCTAssertNil(missing.send)
+    XCTAssertEqual(missing.disabledReason, "Ebook unavailable")
+
+    let ebook = PodiblePlaybackEbook(
+      assetId: 42, downloadUrl: "/book.epub", mimeType: "application/epub+zip", sizeBytes: 123)
+    let offline = KindleAction(ebook: ebook, emailAddress: address, export: nil)
+    XCTAssertNil(offline.send)
+    XCTAssertEqual(offline.disabledReason, "Connect to Podible to use Kindle")
+    let unconfigured = KindleAction(ebook: ebook, emailAddress: "  ", export: export)
+    XCTAssertNil(unconfigured.send)
+    XCTAssertEqual(unconfigured.disabledReason, "Add your Kindle email address in Settings")
+
+    let available = KindleAction(ebook: ebook, emailAddress: address, export: export)
+    XCTAssertNil(available.disabledReason)
+    XCTAssertTrue(exported.isEmpty)
+    available.send?()
+    XCTAssertEqual(exported, [42])
+  }
+
   #if os(macOS)
     func testSwipeHistoryRestoresEveryLevelAfterBackAndNativePop() {
       var history = LibraryNavigationHistory()
